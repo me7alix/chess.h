@@ -43,12 +43,20 @@ typedef struct {
 } ChessMoves;
 
 typedef struct {
+	ChessPiece arr[16];
+	unsigned count;
+} ChessPieces;
+
+typedef struct {
 	ChessPiece board[8][8];
 	ChessSide side_to_move;
+	ChessPieces white_ate;
+	ChessPieces black_ate;
 } ChessBoard;
 
 ChessBoard chess_new_board();
 ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to);
+ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from);
 
 #endif
 
@@ -106,7 +114,9 @@ ChessMoveResult chess_valid_pawn_move(ChessBoard *cb, ChessPos from, ChessPos to
 			if (from.row + move == to.row && from.col == to.col) {
 				return CHS_MOVE_OK;
 			} else if (from.row + move * 2 == to.row && from.col == to.col) {
-				return CHS_MOVE_OK;
+				if (cb->board[from.row + move][from.col].kind == CHS_EMPTY) {
+					return CHS_MOVE_OK;
+				}
 			}
 		} else if (from.row + move == to.row && from.col == to.col) {
 			return CHS_MOVE_OK;
@@ -308,10 +318,129 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 		return res;
 	}
 
+	if (tp->kind != CHS_EMPTY) {
+		if (cb->side_to_move == CHS_WHITE) {
+			cb->white_ate.arr[cb->white_ate.count++] = *tp;
+		} else {
+			cb->black_ate.arr[cb->black_ate.count++] = *tp;
+		}
+	}
+
 	*tp = *fp;
 	fp->kind = CHS_EMPTY;
 
 	return CHS_MOVE_OK;
+}
+
+float piece_value[] = {
+	[CHS_EMPTY]  = 0,
+	[CHS_KING]   = 30,
+	[CHS_QUEEN]  = 9,
+	[CHS_ROOK]   = 5,
+	[CHS_BISHOP] = 3,
+	[CHS_KNIGHT] = 3,
+	[CHS_PAWN]   = 1,
+};
+
+static float chess_calc_score(ChessBoard *cb) {
+	float white_score = 0;
+	for (int i = 0; i < cb->white_ate.count; i++)
+		white_score += piece_value[cb->white_ate.arr[i].kind];
+	float black_score = 0;
+	for (int i = 0; i < cb->black_ate.count; i++)
+		black_score += piece_value[cb->black_ate.arr[i].kind];
+	return black_score - white_score;
+}
+
+typedef struct {
+	float score;
+	ChessPos from;
+	ChessPos to;
+} ChessMinimaxResult;
+
+float move_order_score(ChessBoard *cb, ChessPos from, ChessPos to) {
+	int attacker = piece_value[cb->board[from.row][from.col].kind];
+	int victim = piece_value[cb->board[to.row][to.col].kind];
+
+	if (victim == 0) return 0;
+
+	return 1000 + 10 * victim - attacker;
+}
+
+typedef struct {
+	ChessPos from;
+	ChessPos to;
+	float score;
+} OrderedMove;
+
+ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alpha, float beta) {
+	if (depth >= 8) return (ChessMinimaxResult){.score = chess_calc_score(&cb)};
+
+	ChessMinimaxResult best = {.score = 100000 * (mini ? 1 : -1)};
+
+	OrderedMove moves[256];
+	unsigned move_count = 0;
+
+	for (int i = 0; i < 8; i++) {
+		for (int j = 0; j < 8; j++) {
+			if (cb.board[i][j].side != cb.side_to_move)
+				continue;
+
+			ChessPos from = {i, j};
+			ChessMoves tos = chess_get_moves(&cb, from);
+
+			for (int k = 0; k < tos.count; k++) {
+				ChessPos to = tos.to[k];
+				float score = move_order_score(&cb, from, to);
+
+				/* random number generator */
+				static int prev;
+				int r = to.row * 38953;
+				r += to.col * 29821;
+				r += i * 21239 + j * 56127;
+				r += prev;
+				prev = r;
+
+				moves[move_count++] = (OrderedMove){
+					.from = from,
+					.to = to,
+					.score = score + r % 100,
+				};
+			}
+		}
+	}
+
+	for (unsigned k = 0; k < move_count; k++) {
+		unsigned best_idx = k;
+
+		for (unsigned j = k + 1; j < move_count; j++) {
+			if (moves[j].score > moves[best_idx].score) {
+				best_idx = j;
+			}
+		}
+
+		OrderedMove tmp = moves[k];
+		moves[k] = moves[best_idx];
+		moves[best_idx] = tmp;
+
+		ChessBoard next = cb;
+		chess_move(&next, moves[k].from, moves[k].to);
+		next.side_to_move = !cb.side_to_move;
+
+		ChessMinimaxResult res = chess_minimax(next, !mini, depth + 1, alpha, beta);
+		if (mini ? res.score < best.score : res.score > best.score) {
+			best.score = res.score;
+			best.from = moves[k].from;
+			best.to = moves[k].to;
+		}
+
+		if (mini) beta = CHS_MIN(beta, best.score);
+		else alpha = CHS_MAX(alpha, best.score);
+
+		if (beta <= alpha) return best;
+	}
+
+	return best;
 }
 
 #endif
