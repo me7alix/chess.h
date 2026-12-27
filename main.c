@@ -1,13 +1,15 @@
+#include <stdio.h>
+#include <unistd.h>
+
 #define CHESS_IMPLEMENTATION
 #include "chess.h"
-#include <stdio.h>
 
 void render_board(FILE *f, ChessPos *from, ChessBoard *cb) {
 	ChessMoves moves;
 	if (from) moves = chess_get_moves(cb, *from);
 
 	for (int i = 0; i < 8; i++) {
-		fprintf(f, "%d", 8 - i);
+		fprintf(f, "\033[90m%d\033[0m", 8 - i);
 
 		for (int j = 0; j < 8; j++) {
 			ChessPiece p = cb->board[i][j];
@@ -41,7 +43,7 @@ void render_board(FILE *f, ChessPos *from, ChessBoard *cb) {
 		fprintf(f, "\n");
 	}
 
-	fprintf(f, "  a b c d e f g h\n");
+	fprintf(f, "\033[90m  a b c d e f g h\n\033[0m");
 }
 
 static void wait_enter() {
@@ -61,12 +63,8 @@ static ChessPos get_pos() {
 static void render_all(ChessBoard *cb, ChessPos *from, char *last_move) {
 	printf("\033[H");
 	printf("\033[2J");
-
 	render_board(stdout, from, cb);
 	printf("\n");
-
-	const char *side = cb->side_to_move == CHS_WHITE ? "white" : "black";
-	printf("side to move: %s\n", side);
 	printf("last move: %s\n", last_move);
 	printf("%s: ", !from ? "from" : "to");
 }
@@ -99,7 +97,13 @@ int main() {
 			sprintf(last_move, "wrong side");
 			break;
 		case CHS_MOVE_INVALID:
-			sprintf(last_move, "invalid move");
+			sprintf(last_move, "invalid");
+		}
+
+		if (res == CHS_MOVE_OK) {
+			ChessMinimaxResult mmr = chess_minimax(cb, false, 0, -100000, 100000);
+			ChessMoveResult mr = chess_move(&cb, mmr.from, mmr.to);
+			cb.side_to_move = !cb.side_to_move;
 		}
 	}
 
