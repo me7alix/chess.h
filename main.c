@@ -101,7 +101,7 @@ int main() {
 		}
 
 		if (res == CHS_MOVE_OK) {
-			ChessMinimaxResult mm_res = chess_minimax(cb, CHS_BLACK);
+			ChessMinimaxResult mm_res = chess_minimax(cb);
 			if (chess_move(&cb, mm_res.from, mm_res.to) != CHS_MOVE_OK) {
 				sprintf(last_move, "bot cannot move");
 			}

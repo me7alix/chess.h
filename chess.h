@@ -63,7 +63,7 @@ typedef struct {
 ChessBoard chess_new_board();
 ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to);
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from);
-ChessMinimaxResult chess_minimax(ChessBoard cb, ChessSide side);
+ChessMinimaxResult chess_minimax(ChessBoard cb);
 
 #endif
 
@@ -458,8 +458,8 @@ ChessMinimaxResult chess_minimax_impl(
 	return best;
 }
 
-ChessMinimaxResult chess_minimax(ChessBoard cb, ChessSide side) {
-	return chess_minimax_impl(cb, side, false, 0, -100000, 100000);
+ChessMinimaxResult chess_minimax(ChessBoard cb) {
+	return chess_minimax_impl(cb, cb.side_to_move, false, 0, -100000, 100000);
 }
 
 #endif
