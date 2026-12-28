@@ -54,9 +54,16 @@ typedef struct {
 	ChessPieces black_ate;
 } ChessBoard;
 
+typedef struct {
+	float score;
+	ChessPos from;
+	ChessPos to;
+} ChessMinimaxResult;
+
 ChessBoard chess_new_board();
 ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to);
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from);
+ChessMinimaxResult chess_minimax(ChessBoard cb, ChessSide side);
 
 #endif
 
@@ -267,20 +274,26 @@ ChessMoveResult chess_valid_queen_move(ChessBoard *cb, ChessPos from, ChessPos t
 	return CHS_MOVE_INVALID;
 }
 
+typedef ChessMoveResult (*ChessValidF)(ChessBoard*, ChessPos, ChessPos);
+
+static inline ChessValidF chess_get_validf(ChessPieceKind kind) {
+	switch (kind) {
+		case CHS_PAWN:   return chess_valid_pawn_move;
+		case CHS_KNIGHT: return chess_valid_knight_move;
+		case CHS_ROOK:   return chess_valid_rook_move;
+		case CHS_BISHOP: return chess_valid_bishop_move;
+		case CHS_KING:   return chess_valid_king_move;
+		case CHS_QUEEN:  return chess_valid_queen_move;
+		default:         return NULL;
+	}
+}
+
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from) {
 	ChessPiece *fp = &cb->board[from.row][from.col];
 	ChessMoves moves = {0};
 
-	ChessMoveResult (*valf)(ChessBoard*, ChessPos, ChessPos);
-	switch (fp->kind) {
-		case CHS_PAWN:   valf = chess_valid_pawn_move;   break;
-		case CHS_KNIGHT: valf = chess_valid_knight_move; break;
-		case CHS_ROOK:   valf = chess_valid_rook_move;   break;
-		case CHS_BISHOP: valf = chess_valid_bishop_move; break;
-		case CHS_KING:   valf = chess_valid_king_move;   break;
-		case CHS_QUEEN:  valf = chess_valid_queen_move;  break;
-		default: return moves;
-	}
+	ChessValidF valf = chess_get_validf(fp->kind);
+	if (!valf) return moves;
 
 	for (int i = 0; i < 8; i++) {
 		for (int j = 0; j < 8; j++) {
@@ -303,17 +316,10 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessPiece *fp = &cb->board[from.row][from.col];
 	ChessPiece *tp = &cb->board[to.row][to.col];
 
-	ChessMoveResult res;
-	switch (fp->kind) {
-		case CHS_PAWN:   res = chess_valid_pawn_move   (cb, from, to); break;
-		case CHS_KNIGHT: res = chess_valid_knight_move (cb, from, to); break;
-		case CHS_ROOK:   res = chess_valid_rook_move   (cb, from, to); break;
-		case CHS_BISHOP: res = chess_valid_bishop_move (cb, from, to); break;
-		case CHS_KING:   res = chess_valid_king_move   (cb, from, to); break;
-		case CHS_QUEEN:  res = chess_valid_queen_move  (cb, from, to); break;
-		default: return CHS_MOVE_INVALID;
-	}
+	ChessValidF valf = chess_get_validf(fp->kind);
+	if (!valf) return CHS_MOVE_INVALID;
 
+	ChessMoveResult res = valf(cb, from, to);
 	if (res != CHS_MOVE_OK) {
 		return res;
 	}
@@ -332,9 +338,9 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	return CHS_MOVE_OK;
 }
 
-float piece_value[] = {
+int piece_value[] = {
 	[CHS_EMPTY]  = 0,
-	[CHS_KING]   = 30,
+	[CHS_KING]   = 100,
 	[CHS_QUEEN]  = 9,
 	[CHS_ROOK]   = 5,
 	[CHS_BISHOP] = 3,
@@ -352,13 +358,7 @@ static float chess_calc_score(ChessBoard *cb) {
 	return black_score - white_score;
 }
 
-typedef struct {
-	float score;
-	ChessPos from;
-	ChessPos to;
-} ChessMinimaxResult;
-
-float move_order_score(ChessBoard *cb, ChessPos from, ChessPos to) {
+static inline int move_order_score(ChessBoard *cb, ChessPos from, ChessPos to) {
 	int attacker = piece_value[cb->board[from.row][from.col].kind];
 	int victim = piece_value[cb->board[to.row][to.col].kind];
 
@@ -371,19 +371,32 @@ typedef struct {
 	ChessPos from;
 	ChessPos to;
 	float score;
-} OrderedMove;
+} ChessOrderedMove;
 
-ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alpha, float beta) {
-	if (depth >= 8) return (ChessMinimaxResult){.score = chess_calc_score(&cb)};
+ChessMinimaxResult chess_minimax_impl(
+	ChessBoard cb,
+	ChessSide side,
+	bool mini,
+	int depth,
+	float alpha,
+	float beta
+) {
+	if (depth >= 8) {
+		return (ChessMinimaxResult){
+			.score = chess_calc_score(&cb)
+		};
+	}
 
-	ChessMinimaxResult best = {.score = 100000 * (mini ? 1 : -1)};
+	ChessMinimaxResult best = {
+		.score = 100000 * (mini ? 1 : -1)
+	};
 
-	OrderedMove moves[256];
+	ChessOrderedMove moves[256];
 	unsigned move_count = 0;
 
 	for (int i = 0; i < 8; i++) {
 		for (int j = 0; j < 8; j++) {
-			if (cb.board[i][j].side != cb.side_to_move)
+			if (cb.board[i][j].side != cb.side_to_move || cb.board[i][j].kind == CHS_EMPTY)
 				continue;
 
 			ChessPos from = {i, j};
@@ -391,20 +404,22 @@ ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alph
 
 			for (int k = 0; k < tos.count; k++) {
 				ChessPos to = tos.to[k];
-				float score = move_order_score(&cb, from, to);
+				int score = move_order_score(&cb, from, to);
 
 				/* random number generator */
-				static int prev;
-				int r = to.row * 38953;
+				static unsigned prev, r;
+				r = to.row * 38953;
 				r += to.col * 29821;
 				r += i * 21239 + j * 56127;
 				r += prev;
 				prev = r;
 
-				moves[move_count++] = (OrderedMove){
+				score += r % 100;
+
+				moves[move_count++] = (ChessOrderedMove){
 					.from = from,
 					.to = to,
-					.score = score + r % 100,
+					.score = score,
 				};
 			}
 		}
@@ -419,7 +434,7 @@ ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alph
 			}
 		}
 
-		OrderedMove tmp = moves[k];
+		ChessOrderedMove tmp = moves[k];
 		moves[k] = moves[best_idx];
 		moves[best_idx] = tmp;
 
@@ -427,7 +442,7 @@ ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alph
 		chess_move(&next, moves[k].from, moves[k].to);
 		next.side_to_move = !cb.side_to_move;
 
-		ChessMinimaxResult res = chess_minimax(next, !mini, depth + 1, alpha, beta);
+		ChessMinimaxResult res = chess_minimax_impl(next, side, !mini, depth + 1, alpha, beta);
 		if (mini ? res.score < best.score : res.score > best.score) {
 			best.score = res.score;
 			best.from = moves[k].from;
@@ -441,6 +456,10 @@ ChessMinimaxResult chess_minimax(ChessBoard cb, bool mini, int depth, float alph
 	}
 
 	return best;
+}
+
+ChessMinimaxResult chess_minimax(ChessBoard cb, ChessSide side) {
+	return chess_minimax_impl(cb, side, false, 0, -100000, 100000);
 }
 
 #endif
