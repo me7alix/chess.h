@@ -101,8 +101,10 @@ int main() {
 		}
 
 		if (res == CHS_MOVE_OK) {
-			ChessMinimaxResult mmr = chess_minimax(cb, false, 0, -100000, 100000);
-			ChessMoveResult mr = chess_move(&cb, mmr.from, mmr.to);
+			ChessMinimaxResult mm_res = chess_minimax(cb, CHS_BLACK);
+			if (chess_move(&cb, mm_res.from, mm_res.to) != CHS_MOVE_OK) {
+				sprintf(last_move, "bot cannot move");
+			}
 			cb.side_to_move = !cb.side_to_move;
 		}
 	}
