@@ -20,6 +20,8 @@ typedef struct {
 	} castling;
 } ChessMoveResult;
 
+#define CHS_MRES(code) ((ChessMoveResult){code})
+
 typedef unsigned char
 	ChessSide;
 enum {
@@ -80,6 +82,7 @@ ChessBoard chess_new_board();
 ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to);
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from);
 ChessMinimaxResult chess_minimax(ChessBoard cb);
+int chess_is_in_check(ChessBoard *cb);
 
 #endif
 
@@ -92,6 +95,8 @@ static inline int chess_in_bounds(ChessPos pos) {
 ChessBoard chess_new_board() {
 	ChessBoard cb = {0};
 	cb.side_to_move = CHS_WHITE;
+	cb.white_castling = CHS_CSTLST_KING | CHS_CSTLST_LEFT_ROOK | CHS_CSTLST_RIGHT_ROOK;
+	cb.black_castling = CHS_CSTLST_KING | CHS_CSTLST_LEFT_ROOK | CHS_CSTLST_RIGHT_ROOK;
 
 	static ChessPieceKind line[] = {
 		CHS_ROOK, CHS_KNIGHT, CHS_BISHOP, CHS_QUEEN,
@@ -109,23 +114,27 @@ ChessBoard chess_new_board() {
 }
 
 static inline ChessMoveResult chess_valid_side_move(ChessBoard *cb, ChessPos from, ChessPos to) {
+	if (!chess_in_bounds(from) || !chess_in_bounds(to)) {
+		return CHS_MRES(CHS_MOVE_NOT_IN_BOUNDS);
+	}
+
 	ChessPiece fp = cb->board[from.row][from.col];
 	ChessPiece tp = cb->board[to.row][to.col];
 
 	if (cb->side_to_move != fp.side) {
-		return CHS_MOVE_WRONG_SIDE;
+		return CHS_MRES(CHS_MOVE_WRONG_SIDE);
 	}
 
 	if (fp.side == tp.side && tp.kind != CHS_EMPTY) {
-		return CHS_MOVE_INVALID;
+		return CHS_MRES(CHS_MOVE_INVALID);
 	}
 
-	return CHS_MOVE_OK;
+	return CHS_MRES(CHS_MOVE_OK);
 }
 
 ChessMoveResult chess_valid_pawn_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	ChessPiece fp = cb->board[from.row][from.col];
 	ChessPiece tp = cb->board[to.row][to.col];
@@ -135,29 +144,29 @@ ChessMoveResult chess_valid_pawn_move(ChessBoard *cb, ChessPos from, ChessPos to
 	if (tp.kind == CHS_EMPTY) {
 		if (from.row == (white ? 6 : 1)) {
 			if (from.row + move == to.row && from.col == to.col) {
-				return CHS_MOVE_OK;
+				return CHS_MRES(CHS_MOVE_OK);
 			} else if (from.row + move * 2 == to.row && from.col == to.col) {
 				if (cb->board[from.row + move][from.col].kind == CHS_EMPTY) {
-					return CHS_MOVE_OK;
+					return CHS_MRES(CHS_MOVE_OK);
 				}
 			}
 		} else if (from.row + move == to.row && from.col == to.col) {
-			return CHS_MOVE_OK;
+			return CHS_MRES(CHS_MOVE_OK);
 		}
 	} else {
 		int dc = to.col - from.col;
 		if (dc < 0) dc *= -1;
 		if (from.row + move == to.row && dc == 1 && tp.kind != CHS_EMPTY) {
-			return CHS_MOVE_OK;
+			return CHS_MRES(CHS_MOVE_OK);
 		}
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 ChessMoveResult chess_valid_knight_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	int dr = to.row - from.row;
 	if (dr < 0) dr *= -1;
@@ -165,10 +174,10 @@ ChessMoveResult chess_valid_knight_move(ChessBoard *cb, ChessPos from, ChessPos 
 	if (dc < 0) dc *= -1;
 
 	if ((dr == 2 && dc == 1) || (dr == 1 && dc == 2)) {
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 #define CHS_MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -176,7 +185,7 @@ ChessMoveResult chess_valid_knight_move(ChessBoard *cb, ChessPos from, ChessPos 
 
 ChessMoveResult chess_valid_rook_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	int dr = to.row - from.row;
 	if (dr < 0) dr *= -1;
@@ -189,7 +198,7 @@ ChessMoveResult chess_valid_rook_move(ChessBoard *cb, ChessPos from, ChessPos to
 			int maxc = CHS_MAX(from.col, to.col);
 			for (int i = minc + 1; i < maxc; i++) {
 				if (cb->board[from.row][i].kind != CHS_EMPTY) {
-					return CHS_MOVE_INVALID;
+					return CHS_MRES(CHS_MOVE_INVALID);
 				}
 			}
 		} else if (dc == 0) {
@@ -197,19 +206,19 @@ ChessMoveResult chess_valid_rook_move(ChessBoard *cb, ChessPos from, ChessPos to
 			int maxr = CHS_MAX(from.row, to.row);
 			for (int i = minr + 1; i < maxr; i++) {
 				if (cb->board[i][from.col].kind != CHS_EMPTY) {
-					return CHS_MOVE_INVALID;
+					return CHS_MRES(CHS_MOVE_INVALID);
 				}
 			}
 		}
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 ChessMoveResult chess_valid_bishop_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	int dr = to.row - from.row;
 	if (dr < 0) dr *= -1;
@@ -222,18 +231,18 @@ ChessMoveResult chess_valid_bishop_move(ChessBoard *cb, ChessPos from, ChessPos 
 	if (dr == dc) {
 		for (int i = from.row + dy, j = from.col + dx; i != to.row; i+=dy, j+=dx) {
 			if (cb->board[i][j].kind != CHS_EMPTY) {
-				return CHS_MOVE_INVALID;
+				return CHS_MRES(CHS_MOVE_INVALID);
 			}
 		}
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 ChessMoveResult chess_valid_king_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	int dr = to.row - from.row;
 	if (dr < 0) dr *= -1;
@@ -276,12 +285,12 @@ ChessMoveResult chess_valid_king_move(ChessBoard *cb, ChessPos from, ChessPos to
 		}
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 ChessMoveResult chess_valid_queen_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessMoveResult res = chess_valid_side_move(cb, from, to);
-	if (res != CHS_MOVE_OK) return res;
+	if (res.code != CHS_MOVE_OK) return res;
 
 	int dr = to.row - from.row;
 	if (dr < 0) dr *= -1;
@@ -294,17 +303,17 @@ ChessMoveResult chess_valid_queen_move(ChessBoard *cb, ChessPos from, ChessPos t
 	if (dr == dc) {
 		for (int i = from.row + dy, j = from.col + dx; i != to.row; i+=dy, j+=dx) {
 			if (cb->board[i][j].kind != CHS_EMPTY) {
-				return CHS_MOVE_INVALID;
+				return CHS_MRES(CHS_MOVE_INVALID);
 			}
 		}
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
 	} else if (dr == 0 || dc == 0) {
 		if (dr == 0) {
 			int minc = CHS_MIN(from.col, to.col);
 			int maxc = CHS_MAX(from.col, to.col);
 			for (int i = minc + 1; i < maxc; i++) {
 				if (cb->board[from.row][i].kind != CHS_EMPTY) {
-					return CHS_MOVE_INVALID;
+					return CHS_MRES(CHS_MOVE_INVALID);
 				}
 			}
 		} else if (dc == 0) {
@@ -312,14 +321,14 @@ ChessMoveResult chess_valid_queen_move(ChessBoard *cb, ChessPos from, ChessPos t
 			int maxr = CHS_MAX(from.row, to.row);
 			for (int i = minr + 1; i < maxr; i++) {
 				if (cb->board[i][from.col].kind != CHS_EMPTY) {
-					return CHS_MOVE_INVALID;
+					return CHS_MRES(CHS_MOVE_INVALID);
 				}
 			}
 		}
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
 	}
 
-	return CHS_MOVE_INVALID;
+	return CHS_MRES(CHS_MOVE_INVALID);
 }
 
 typedef ChessMoveResult (*ChessValidF)(ChessBoard*, ChessPos, ChessPos);
@@ -509,10 +518,10 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessPiece *tp = &cb->board[to.row][to.col];
 
 	ChessValidF valf = chess_get_validf(fp->kind);
-	if (!valf) return CHS_MOVE_INVALID;
+	if (!valf) return CHS_MRES(CHS_MOVE_INVALID);
 
 	ChessMoveResult res = valf(cb, from, to);
-	if (res != CHS_MOVE_OK) {
+	if (res.code != CHS_MOVE_OK) {
 		return res;
 	}
 
