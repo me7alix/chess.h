@@ -336,19 +336,131 @@ static inline ChessValidF chess_get_validf(ChessPieceKind kind) {
 	}
 }
 
+static inline int chess_clamp(int n, int min, int max) {
+	if (n < min) return min;
+	if (n > max) return max;
+	return n;
+}
+
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from) {
 	ChessPiece *fp = &cb->board[from.row][from.col];
 	ChessMoves moves = {0};
 
-	ChessValidF valf = chess_get_validf(fp->kind);
-	if (!valf) return moves;
+	switch (fp->kind) {
+	case CHS_PAWN: {
+		int to_i = chess_clamp(from.row + 2, 0, 7);
+		int to_j = chess_clamp(from.col + 1, 0, 7);
+		for (int i = chess_clamp(from.row - 2, 0, 7); i <= to_i; i++) {
+			for (int j = chess_clamp(from.col - 1, 0, 7); j <= to_j; j++) {
+				ChessPos to = {i, j};
+				ChessMoveResult res = chess_valid_pawn_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+		}
+	} break;
 
-	for (int i = 0; i < 8; i++) {
-		for (int j = 0; j < 8; j++) {
-			ChessPos to = {i, j};
-			ChessMoveResult res = valf(cb, from, to);
-			if (res == CHS_MOVE_OK) {
-				moves.to[moves.count++] = to;
+	case CHS_KNIGHT: {
+		int to_i = chess_clamp(from.row+2, 0, 7);
+		int to_j = chess_clamp(from.col+2, 0, 7);
+
+		for (int i = chess_clamp(from.row-2, 0, 7); i <= to_i; i++) {
+			for (int j = chess_clamp(from.col-2, 0, 7); j <= to_j; j++) {
+				ChessPos to = {i, j};
+				ChessMoveResult res = chess_valid_knight_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+		}
+	} break;
+
+	case CHS_ROOK: {
+		ChessPos to;
+		ChessMoveResult res;
+
+		for (int i = 0; i < 8; i++) {
+			to = (ChessPos){from.row, i};
+			res = chess_valid_rook_move(cb, from, to);
+			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+			to = (ChessPos){i, from.col};
+			res = chess_valid_rook_move(cb, from, to);
+			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+		}
+	} break;
+
+	case CHS_BISHOP: {
+		ChessPos to;
+		ChessMoveResult res;
+
+		for (int i = 0; i < 8; i++) {
+			int row = (i - from.col) + from.row;
+			if (row >= 0 && row < 8) {
+				to = (ChessPos){row, i};
+				res = chess_valid_bishop_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+
+			int col = -(i - from.col) + from.row;
+			if (col >= 0 && col < 8) {
+				to = (ChessPos){col, i};
+				res = chess_valid_bishop_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+		}
+	} break;
+
+	case CHS_KING: {
+		ChessPos to;
+		ChessMoveResult res;
+
+		int to_i = chess_clamp(from.row+1, 0, 7);
+		int to_j = chess_clamp(from.col+1, 0, 7);
+
+		for (int i = chess_clamp(from.row-1, 0, 7); i <= to_i; i++) {
+			for (int j = chess_clamp(from.col-1, 0, 7); j <= to_j; j++) {
+				to = (ChessPos){i, j};
+				res = chess_valid_king_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+		}
+
+		res = chess_valid_king_move(cb, from, to = (ChessPos){0, 2});
+		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+		res = chess_valid_king_move(cb, from, to = (ChessPos){0, 6});
+		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+		res = chess_valid_king_move(cb, from, to = (ChessPos){7, 2});
+		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+		res = chess_valid_king_move(cb, from, to = (ChessPos){7, 6});
+		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+	} break;
+
+	case CHS_QUEEN:
+		ChessPos to;
+		ChessMoveResult res;
+
+		for (int i = 0; i < 8; i++) {
+			to = (ChessPos){from.row, i};
+			res = chess_valid_rook_move(cb, from, to);
+			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+			to = (ChessPos){i, from.col};
+			res = chess_valid_rook_move(cb, from, to);
+			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+			int row = (i - from.col) + from.row;
+			if (row >= 0 && row < 8) {
+				to = (ChessPos){row, i};
+				res = chess_valid_bishop_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			}
+
+			int col = -(i - from.col) + from.row;
+			if (col >= 0 && col < 8) {
+				to = (ChessPos){col, i};
+				res = chess_valid_bishop_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
 			}
 		}
 	}
@@ -356,11 +468,43 @@ ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from) {
 	return moves;
 }
 
-ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
-	if (!chess_in_bounds(from) || !chess_in_bounds(to)) {
-		return CHS_MOVE_NOT_IN_BOUNDS;
+void chess_apply_move(ChessBoard *cb, ChessPos from, ChessPos to) {
+	ChessPiece *fp = &cb->board[from.row][from.col];
+	ChessPiece *tp = &cb->board[to.row][to.col];
+
+	if (fp->kind == CHS_KING) {
+		ChessMoveResult res = chess_valid_king_move(cb, from, to);
+		if (res.castling == CHS_CSTL_LEFT) {
+			int row = cb->side_to_move == CHS_WHITE ? 7 : 0;
+			cb->board[row][3] = cb->board[row][0];
+			cb->board[row][0].kind = CHS_EMPTY;
+		} else if (res.castling == CHS_CSTL_RIGHT) {
+			int row = cb->side_to_move == CHS_WHITE ? 7 : 0;
+			cb->board[row][5] = cb->board[row][7];
+			cb->board[row][7].kind = CHS_EMPTY;
+		}
 	}
 
+	*tp = *fp;
+	fp->kind = CHS_EMPTY;
+
+	ChessCastlingState *cstl = cb->side_to_move == CHS_WHITE ? &cb->white_castling : &cb->black_castling;
+	if (tp->kind == CHS_PAWN) {
+		if (tp->side == CHS_WHITE) {
+			if (to.row == 0) tp->kind = CHS_QUEEN;
+		} else if (tp->side == CHS_BLACK) {
+			if (to.row == 7) tp->kind = CHS_QUEEN;
+		}
+	} else if (tp->kind == CHS_KING && *cstl & CHS_CSTLST_KING) {
+		*cstl ^= CHS_CSTLST_KING;
+	} else if (tp->kind == CHS_ROOK && from.col == 0 && *cstl & CHS_CSTLST_LEFT_ROOK) {
+		*cstl ^= CHS_CSTLST_LEFT_ROOK;
+	} else if (tp->kind == CHS_ROOK && from.col == 7 && *cstl & CHS_CSTLST_RIGHT_ROOK) {
+		*cstl ^= CHS_CSTLST_RIGHT_ROOK;
+	}
+}
+
+ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	ChessPiece *fp = &cb->board[from.row][from.col];
 	ChessPiece *tp = &cb->board[to.row][to.col];
 
@@ -372,66 +516,188 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 		return res;
 	}
 
-	if (tp->kind != CHS_EMPTY) {
-		if (cb->side_to_move == CHS_WHITE) {
-			cb->white_ate.arr[cb->white_ate.count++] = *tp;
-		} else {
-			cb->black_ate.arr[cb->black_ate.count++] = *tp;
-		}
+	if (res.castling == CHS_CSTL_LEFT) {
+		int row = cb->side_to_move == CHS_WHITE ? 7 : 0;
+		cb->board[row][3] = cb->board[row][0];
+		cb->board[row][0].kind = CHS_EMPTY;
+	} else if (res.castling == CHS_CSTL_RIGHT) {
+		int row = cb->side_to_move == CHS_WHITE ? 7 : 0;
+		cb->board[row][5] = cb->board[row][7];
+		cb->board[row][7].kind = CHS_EMPTY;
 	}
 
 	*tp = *fp;
 	fp->kind = CHS_EMPTY;
 
-	return CHS_MOVE_OK;
+	ChessCastlingState *cstl = cb->side_to_move == CHS_WHITE ? &cb->white_castling : &cb->black_castling;
+	if (tp->kind == CHS_PAWN) {
+		if (tp->side == CHS_WHITE) {
+			if (to.row == 0) tp->kind = CHS_QUEEN;
+		} else if (tp->side == CHS_BLACK) {
+			if (to.row == 7) tp->kind = CHS_QUEEN;
+		}
+	} else if (tp->kind == CHS_KING && *cstl & CHS_CSTLST_KING) {
+		*cstl ^= CHS_CSTLST_KING;
+	} else if (tp->kind == CHS_ROOK && from.col == 0 && *cstl & CHS_CSTLST_LEFT_ROOK) {
+		*cstl ^= CHS_CSTLST_LEFT_ROOK;
+	} else if (tp->kind == CHS_ROOK && from.col == 7 && *cstl & CHS_CSTLST_RIGHT_ROOK) {
+		*cstl ^= CHS_CSTLST_RIGHT_ROOK;
+	}
+
+	return CHS_MRES(CHS_MOVE_OK);
 }
 
-int piece_value[] = {
+int chess_piece_value[] = {
 	[CHS_EMPTY]  = 0,
-	[CHS_KING]   = 100,
-	[CHS_QUEEN]  = 9,
-	[CHS_ROOK]   = 5,
-	[CHS_BISHOP] = 3,
-	[CHS_KNIGHT] = 3,
-	[CHS_PAWN]   = 1,
+	[CHS_KING]   = 10000,
+	[CHS_QUEEN]  = 900,
+	[CHS_ROOK]   = 500,
+	[CHS_BISHOP] = 300,
+	[CHS_KNIGHT] = 300,
+	[CHS_PAWN]   = 100,
 };
 
-static float chess_calc_score(ChessBoard *cb) {
-	float white_score = 0;
-	for (int i = 0; i < cb->white_ate.count; i++)
-		white_score += piece_value[cb->white_ate.arr[i].kind];
-	float black_score = 0;
-	for (int i = 0; i < cb->black_ate.count; i++)
-		black_score += piece_value[cb->black_ate.arr[i].kind];
-	return black_score - white_score;
+static const int chess_piece_square_table[CHS_PAWN + 1][8][8] = {
+	[CHS_KING] = {
+		{-30,-40,-40,-50,-50,-40,-40,-30},
+		{-30,-40,-40,-50,-50,-40,-40,-30},
+		{-30,-40,-40,-50,-50,-40,-40,-30},
+		{-30,-40,-40,-50,-50,-40,-40,-30},
+		{-20,-30,-30,-40,-40,-30,-30,-20},
+		{-10,-20,-20,-20,-20,-20,-20,-10},
+		{ 20, 20,  0,  0,  0,  0, 20, 20},
+		{ 20, 30, 10,  0,  0, 10, 30, 20}
+	},
+
+	[CHS_QUEEN] = {
+		{-20,-10,-10, -5, -5,-10,-10,-20},
+		{-10,  0,  0,  0,  0,  0,  0,-10},
+		{-10,  0,  5,  5,  5,  5,  0,-10},
+		{ -5,  0,  5,  5,  5,  5,  0, -5},
+		{  0,  0,  5,  5,  5,  5,  0, -5},
+		{-10,  5,  5,  5,  5,  5,  0,-10},
+		{-10,  0,  5,  0,  0,  0,  0,-10},
+		{-20,-10,-10, -5, -5,-10,-10,-20}
+	},
+
+	[CHS_ROOK] = {
+		{  0,  0,  0,  0,  0,  0,  0,  0},
+		{  5, 10, 10, 10, 10, 10, 10,  5},
+		{ -5,  0,  0,  0,  0,  0,  0, -5},
+		{ -5,  0,  0,  0,  0,  0,  0, -5},
+		{ -5,  0,  0,  0,  0,  0,  0, -5},
+		{ -5,  0,  0,  0,  0,  0,  0, -5},
+		{ -5,  0,  0,  0,  0,  0,  0, -5},
+		{  0,  0,  0,  5,  5,  0,  0,  0}
+	},
+
+	[CHS_BISHOP] = {
+		{-20,-10,-10,-10,-10,-10,-10,-20},
+		{-10,  0,  0,  0,  0,  0,  0,-10},
+		{-10,  0,  5, 10, 10,  5,  0,-10},
+		{-10,  5,  5, 10, 10,  5,  5,-10},
+		{-10,  0, 10, 10, 10, 10,  0,-10},
+		{-10, 10, 10, 10, 10, 10, 10,-10},
+		{-10,  5,  0,  0,  0,  0,  5,-10},
+		{-20,-10,-10,-10,-10,-10,-10,-20}
+	},
+
+	[CHS_KNIGHT] = {
+		{-50,-40,-30,-30,-30,-30,-40,-50},
+		{-40,-20,  0,  0,  0,  0,-20,-40},
+		{-30,  0, 10, 15, 15, 10,  0,-30},
+		{-30,  5, 15, 20, 20, 15,  5,-30},
+		{-30,  0, 15, 20, 20, 15,  0,-30},
+		{-30,  5, 10, 15, 15, 10,  5,-30},
+		{-40,-20,  0,  5,  5,  0,-20,-40},
+		{-50,-40,-30,-30,-30,-30,-40,-50}
+	},
+
+	[CHS_PAWN] = {
+		{  0,  0,  0,  0,  0,  0,  0,  0},
+		{ 50, 50, 50, 50, 50, 50, 50, 50},
+		{ 10, 10, 20, 30, 30, 20, 10, 10},
+		{  5,  5, 10, 25, 25, 10,  5,  5},
+		{  0,  0,  0, 20, 20,  0,  0,  0},
+		{  5, -5,-10,  0,  0,-10, -5,  5},
+		{  5, 10, 10,-20,-20, 10, 10,  5},
+		{  0,  0,  0,  0,  0,  0,  0,  0}
+	}
+};
+
+int chess_is_in_check(ChessBoard *cb) {
+	for (int i = 0; i < 8; i++) {
+		for (int j = 0; j < 8; j++) {
+			ChessPiece cp = cb->board[i][j];
+			if (cp.side == cb->side_to_move)
+				continue;
+
+			ChessPos from = {i, j};
+			ChessMoves moves = chess_get_moves(cb, from);
+
+			for (int k = 0; k < moves.count; k++) {
+				ChessPos to = moves.to[k];
+
+				if (cb->board[to.row][to.col].kind == CHS_KING) {
+					return 1;
+				}
+			}
+		}
+	}
+
+	return 0;
 }
 
-static inline int move_order_score(ChessBoard *cb, ChessPos from, ChessPos to) {
-	int attacker = piece_value[cb->board[from.row][from.col].kind];
-	int victim = piece_value[cb->board[to.row][to.col].kind];
+static int chess_calc_score(ChessBoard *cb, ChessSide side) {
+	int white = 0, black = 0;
+	for (int i = 0; i < 8; i++) {
+		for (int j = 0; j < 8; j++) {
+			ChessPiece cp = cb->board[i][j];
+			if (cp.side == CHS_WHITE) {
+				white += chess_piece_value[cp.kind];
+				white += chess_piece_square_table[cp.kind][i][j];
+				if (cp.side == side && cp.kind == CHS_KING) {
+					white += chess_piece_value[cp.kind];
+				}
+			} else if (cp.side == CHS_BLACK) {
+				black += chess_piece_value[cp.kind];
+				black += chess_piece_square_table[cp.kind][i][j];
+				if (cp.side == side && cp.kind == CHS_KING) {
+					black += chess_piece_value[cp.kind];
+				}
+			}
+		}
+	}
+	return (side == CHS_WHITE ? -1 : +1) * (black - white);
+}
 
-	if (victim == 0) return 0;
+static inline int chess_move_score(ChessBoard *cb, ChessPos from, ChessPos to) {
+	int attacker = chess_piece_value[cb->board[from.row][from.col].kind];
+	int victim = chess_piece_value[cb->board[to.row][to.col].kind];
+	int to_val = chess_piece_square_table[cb->board[from.row][from.col].kind][to.row][to.col] / 5;
 
-	return 1000 + 10 * victim - attacker;
+	if (victim == 0) return to_val;
+
+	return 1000 + 10 * victim - attacker + to_val;
 }
 
 typedef struct {
 	ChessPos from;
 	ChessPos to;
-	float score;
+	int score;
 } ChessOrderedMove;
 
-ChessMinimaxResult chess_minimax_impl(
+static ChessMinimaxResult chess_minimax_impl(
 	ChessBoard cb,
 	ChessSide side,
 	bool mini,
 	int depth,
-	float alpha,
-	float beta
+	int alpha,
+	int beta
 ) {
 	if (depth >= 8) {
 		return (ChessMinimaxResult){
-			.score = chess_calc_score(&cb)
+			.score = chess_calc_score(&cb, side)
 		};
 	}
 
@@ -439,12 +705,13 @@ ChessMinimaxResult chess_minimax_impl(
 		.score = 100000 * (mini ? 1 : -1)
 	};
 
-	ChessOrderedMove moves[256];
+	ChessOrderedMove moves[512];
 	unsigned move_count = 0;
 
 	for (int i = 0; i < 8; i++) {
 		for (int j = 0; j < 8; j++) {
-			if (cb.board[i][j].side != cb.side_to_move || cb.board[i][j].kind == CHS_EMPTY)
+			ChessPiece cp = cb.board[i][j];
+			if (cp.side != cb.side_to_move || cp.kind == CHS_EMPTY)
 				continue;
 
 			ChessPos from = {i, j};
@@ -452,17 +719,7 @@ ChessMinimaxResult chess_minimax_impl(
 
 			for (int k = 0; k < tos.count; k++) {
 				ChessPos to = tos.to[k];
-				int score = move_order_score(&cb, from, to);
-
-				/* random number generator */
-				static unsigned prev, r;
-				r = to.row * 38953;
-				r += to.col * 29821;
-				r += i * 21239 + j * 56127;
-				r += prev;
-				prev = r;
-
-				score += r % 100;
+				int score = chess_move_score(&cb, from, to);
 
 				moves[move_count++] = (ChessOrderedMove){
 					.from = from,
@@ -487,7 +744,7 @@ ChessMinimaxResult chess_minimax_impl(
 		moves[best_idx] = tmp;
 
 		ChessBoard next = cb;
-		chess_move(&next, moves[k].from, moves[k].to);
+		chess_apply_move(&next, moves[k].from, moves[k].to);
 		next.side_to_move = !cb.side_to_move;
 
 		ChessMinimaxResult res = chess_minimax_impl(next, side, !mini, depth + 1, alpha, beta);
