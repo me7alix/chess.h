@@ -20,8 +20,6 @@ typedef struct {
 	} castling;
 } ChessMoveResult;
 
-#define CHS_MRES(code) ((ChessMoveResult){code})
-
 typedef unsigned char
 	ChessSide;
 enum {
@@ -39,6 +37,7 @@ enum {
 	CHS_BISHOP,
 	CHS_KNIGHT,
 	CHS_PAWN,
+	_CHS_PIECE_CNT,
 };
 
 typedef struct {
@@ -82,11 +81,15 @@ ChessBoard chess_new_board();
 ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to);
 ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from);
 ChessMinimaxResult chess_minimax(ChessBoard cb);
+int chess_calc_material(ChessBoard *cb, ChessSide side);
 int chess_is_in_check(ChessBoard *cb);
+int chess_is_checkmate(ChessBoard cb);
 
 #endif
 
 #ifdef CHESS_IMPLEMENTATION
+
+#define CHS_MRES(code) ((ChessMoveResult){code})
 
 static inline int chess_in_bounds(ChessPos pos) {
 	return pos.row >= 0 && pos.row < 8 && pos.col >= 0 && pos.col < 8;
@@ -262,6 +265,8 @@ ChessMoveResult chess_valid_king_move(ChessBoard *cb, ChessPos from, ChessPos to
 				cb->board[row][6].kind == CHS_EMPTY &&
 				cb->board[row][5].kind == CHS_EMPTY
 			) {
+				if (chess_is_in_check(cb))
+					return CHS_MRES(CHS_MOVE_INVALID);
 				return (ChessMoveResult){
 					.code = CHS_MOVE_OK,
 					.castling = CHS_CSTL_RIGHT,
@@ -277,6 +282,8 @@ ChessMoveResult chess_valid_king_move(ChessBoard *cb, ChessPos from, ChessPos to
 				cb->board[row][2].kind == CHS_EMPTY &&
 				cb->board[row][3].kind == CHS_EMPTY
 			) {
+				if (chess_is_in_check(cb))
+					return CHS_MRES(CHS_MOVE_INVALID);
 				return (ChessMoveResult){
 					.code = CHS_MOVE_OK,
 					.castling = CHS_CSTL_LEFT,
@@ -356,120 +363,121 @@ ChessMoves chess_get_moves(ChessBoard *cb, ChessPos from) {
 	ChessMoves moves = {0};
 
 	switch (fp->kind) {
-	case CHS_PAWN: {
-		int to_i = chess_clamp(from.row + 2, 0, 7);
-		int to_j = chess_clamp(from.col + 1, 0, 7);
-		for (int i = chess_clamp(from.row - 2, 0, 7); i <= to_i; i++) {
-			for (int j = chess_clamp(from.col - 1, 0, 7); j <= to_j; j++) {
-				ChessPos to = {i, j};
-				ChessMoveResult res = chess_valid_pawn_move(cb, from, to);
+		case CHS_PAWN: {
+			int to_i = chess_clamp(from.row + 2, 0, 7);
+			int to_j = chess_clamp(from.col + 1, 0, 7);
+			for (int i = chess_clamp(from.row - 2, 0, 7); i <= to_i; i++) {
+				for (int j = chess_clamp(from.col - 1, 0, 7); j <= to_j; j++) {
+					ChessPos to = {i, j};
+					ChessMoveResult res = chess_valid_pawn_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
+			}
+		} break;
+
+		case CHS_KNIGHT: {
+			int to_i = chess_clamp(from.row+2, 0, 7);
+			int to_j = chess_clamp(from.col+2, 0, 7);
+
+			for (int i = chess_clamp(from.row-2, 0, 7); i <= to_i; i++) {
+				for (int j = chess_clamp(from.col-2, 0, 7); j <= to_j; j++) {
+					ChessPos to = {i, j};
+					ChessMoveResult res = chess_valid_knight_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
+			}
+		} break;
+
+		case CHS_ROOK: {
+			ChessPos to;
+			ChessMoveResult res;
+
+			for (int i = 0; i < 8; i++) {
+				to = (ChessPos){from.row, i};
+				res = chess_valid_rook_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+				to = (ChessPos){i, from.col};
+				res = chess_valid_rook_move(cb, from, to);
 				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
 			}
-		}
-	} break;
+		} break;
 
-	case CHS_KNIGHT: {
-		int to_i = chess_clamp(from.row+2, 0, 7);
-		int to_j = chess_clamp(from.col+2, 0, 7);
+		case CHS_BISHOP: {
+			ChessPos to;
+			ChessMoveResult res;
 
-		for (int i = chess_clamp(from.row-2, 0, 7); i <= to_i; i++) {
-			for (int j = chess_clamp(from.col-2, 0, 7); j <= to_j; j++) {
-				ChessPos to = {i, j};
-				ChessMoveResult res = chess_valid_knight_move(cb, from, to);
-				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+			for (int i = 0; i < 8; i++) {
+				int row = (i - from.col) + from.row;
+				if (row >= 0 && row < 8) {
+					to = (ChessPos){row, i};
+					res = chess_valid_bishop_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
+
+				int col = -(i - from.col) + from.row;
+				if (col >= 0 && col < 8) {
+					to = (ChessPos){col, i};
+					res = chess_valid_bishop_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
 			}
-		}
-	} break;
+		} break;
 
-	case CHS_ROOK: {
-		ChessPos to;
-		ChessMoveResult res;
+		case CHS_KING: {
+			ChessPos to;
+			ChessMoveResult res;
 
-		for (int i = 0; i < 8; i++) {
-			to = (ChessPos){from.row, i};
-			res = chess_valid_rook_move(cb, from, to);
+			int to_i = chess_clamp(from.row+1, 0, 7);
+			int to_j = chess_clamp(from.col+1, 0, 7);
+
+			for (int i = chess_clamp(from.row-1, 0, 7); i <= to_i; i++) {
+				for (int j = chess_clamp(from.col-1, 0, 7); j <= to_j; j++) {
+					to = (ChessPos){i, j};
+					res = chess_valid_king_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
+			}
+
+			res = chess_valid_king_move(cb, from, to = (ChessPos){0, 2});
 			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
 
-			to = (ChessPos){i, from.col};
-			res = chess_valid_rook_move(cb, from, to);
-			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-		}
-	} break;
-
-	case CHS_BISHOP: {
-		ChessPos to;
-		ChessMoveResult res;
-
-		for (int i = 0; i < 8; i++) {
-			int row = (i - from.col) + from.row;
-			if (row >= 0 && row < 8) {
-				to = (ChessPos){row, i};
-				res = chess_valid_bishop_move(cb, from, to);
-				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-			}
-
-			int col = -(i - from.col) + from.row;
-			if (col >= 0 && col < 8) {
-				to = (ChessPos){col, i};
-				res = chess_valid_bishop_move(cb, from, to);
-				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-			}
-		}
-	} break;
-
-	case CHS_KING: {
-		ChessPos to;
-		ChessMoveResult res;
-
-		int to_i = chess_clamp(from.row+1, 0, 7);
-		int to_j = chess_clamp(from.col+1, 0, 7);
-
-		for (int i = chess_clamp(from.row-1, 0, 7); i <= to_i; i++) {
-			for (int j = chess_clamp(from.col-1, 0, 7); j <= to_j; j++) {
-				to = (ChessPos){i, j};
-				res = chess_valid_king_move(cb, from, to);
-				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-			}
-		}
-
-		res = chess_valid_king_move(cb, from, to = (ChessPos){0, 2});
-		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-
-		res = chess_valid_king_move(cb, from, to = (ChessPos){0, 6});
-		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-
-		res = chess_valid_king_move(cb, from, to = (ChessPos){7, 2});
-		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-
-		res = chess_valid_king_move(cb, from, to = (ChessPos){7, 6});
-		if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-	} break;
-
-	case CHS_QUEEN:
-		ChessPos to;
-		ChessMoveResult res;
-
-		for (int i = 0; i < 8; i++) {
-			to = (ChessPos){from.row, i};
-			res = chess_valid_rook_move(cb, from, to);
+			res = chess_valid_king_move(cb, from, to = (ChessPos){0, 6});
 			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
 
-			to = (ChessPos){i, from.col};
-			res = chess_valid_rook_move(cb, from, to);
+			res = chess_valid_king_move(cb, from, to = (ChessPos){7, 2});
 			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
 
-			int row = (i - from.col) + from.row;
-			if (row >= 0 && row < 8) {
-				to = (ChessPos){row, i};
-				res = chess_valid_bishop_move(cb, from, to);
-				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
-			}
+			res = chess_valid_king_move(cb, from, to = (ChessPos){7, 6});
+			if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+		} break;
 
-			int col = -(i - from.col) + from.row;
-			if (col >= 0 && col < 8) {
-				to = (ChessPos){col, i};
-				res = chess_valid_bishop_move(cb, from, to);
+		case CHS_QUEEN: {
+			ChessPos to;
+			ChessMoveResult res;
+
+			for (int i = 0; i < 8; i++) {
+				to = (ChessPos){from.row, i};
+				res = chess_valid_rook_move(cb, from, to);
 				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+				to = (ChessPos){i, from.col};
+				res = chess_valid_rook_move(cb, from, to);
+				if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+
+				int row = (i - from.col) + from.row;
+				if (row >= 0 && row < 8) {
+					to = (ChessPos){row, i};
+					res = chess_valid_bishop_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
+
+				int col = -(i - from.col) + from.row;
+				if (col >= 0 && col < 8) {
+					to = (ChessPos){col, i};
+					res = chess_valid_bishop_move(cb, from, to);
+					if (res.code == CHS_MOVE_OK) moves.to[moves.count++] = to;
+				}
 			}
 		}
 	}
@@ -556,7 +564,7 @@ ChessMoveResult chess_move(ChessBoard *cb, ChessPos from, ChessPos to) {
 	return CHS_MRES(CHS_MOVE_OK);
 }
 
-int chess_piece_value[] = {
+static const int chess_piece_value[] = {
 	[CHS_EMPTY]  = 0,
 	[CHS_KING]   = 10000,
 	[CHS_QUEEN]  = 900,
@@ -813,7 +821,7 @@ int chess_calc_material(ChessBoard *cb, ChessSide side) {
 	return (side == CHS_WHITE ? -1 : +1) * (black - white);
 }
 
-static inline int chess_move_score(ChessBoard *cb, ChessPos from, ChessPos to) {
+static inline int chess_calc_move_score(ChessBoard *cb, ChessPos from, ChessPos to) {
 	int attacker = chess_piece_value[cb->board[from.row][from.col].kind];
 	int victim = chess_piece_value[cb->board[to.row][to.col].kind];
 	int to_val = chess_piece_square_table[cb->board[from.row][from.col].kind][to.row][to.col] / 5;
@@ -832,14 +840,14 @@ typedef struct {
 static ChessMinimaxResult chess_minimax_impl(
 	ChessBoard cb,
 	ChessSide side,
-	bool mini,
+	int mini,
 	int depth,
 	int alpha,
 	int beta
 ) {
 	if (depth >= 8) {
 		return (ChessMinimaxResult){
-			.score = chess_calc_score(&cb, side)
+			.score = chess_calc_material(&cb, side)
 		};
 	}
 
@@ -861,7 +869,7 @@ static ChessMinimaxResult chess_minimax_impl(
 
 			for (int k = 0; k < tos.count; k++) {
 				ChessPos to = tos.to[k];
-				int score = chess_move_score(&cb, from, to);
+				int score = chess_calc_move_score(&cb, from, to);
 
 				moves[move_count++] = (ChessOrderedMove){
 					.from = from,
@@ -906,7 +914,7 @@ static ChessMinimaxResult chess_minimax_impl(
 }
 
 ChessMinimaxResult chess_minimax(ChessBoard cb) {
-	return chess_minimax_impl(cb, cb.side_to_move, false, 0, -100000, 100000);
+	return chess_minimax_impl(cb, cb.side_to_move, 0, 0, -100000, 100000);
 }
 
 #endif
