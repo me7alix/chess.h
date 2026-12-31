@@ -634,23 +634,98 @@ static const int chess_piece_square_table[_CHS_PIECE_CNT][8][8] = {
 	}
 };
 
-int chess_is_in_check(ChessBoard *cb) {
+static int chess_is_square_attacked(
+	const ChessBoard *cb,
+	ChessPos from,
+	ChessSide by_side
+) {
+	// Pawn attacks
+	int pawn_row = from.row + (by_side == CHS_WHITE ? 1 : -1);
+
+	for (int dc = -1; dc <= 1; dc += 2) {
+		int c = from.col + dc;
+
+		if (pawn_row < 0 || pawn_row >= 8 ||
+			c < 0 || c >= 8)
+			continue;
+
+		ChessPiece p = cb->board[pawn_row][c];
+
+		if (p.side == by_side && p.kind == CHS_PAWN)
+			return 1;
+	}
+
+	// Knight attacks
+	static const int knight[8][2] = {
+		{-2, -1}, {-2,  1},
+		{-1, -2}, {-1,  2},
+		{ 1, -2}, { 1,  2},
+		{ 2, -1}, { 2,  1}
+	};
+
 	for (int i = 0; i < 8; i++) {
-		for (int j = 0; j < 8; j++) {
-			ChessPiece cp = cb->board[i][j];
-			if (cp.side == cb->side_to_move)
+		int r = from.row + knight[i][0];
+		int c = from.col + knight[i][1];
+
+		if (r < 0 || r >= 8 || c < 0 || c >= 8)
+			continue;
+
+		ChessPiece p = cb->board[r][c];
+
+		if (p.side == by_side && p.kind == CHS_KNIGHT)
+			return 1;
+	}
+
+	// King attacks
+	for (int dr = -1; dr <= 1; dr++) {
+		for (int dc = -1; dc <= 1; dc++) {
+			if (dr == 0 && dc == 0)
 				continue;
 
-			ChessPos from = {i, j};
-			ChessMoves moves = chess_get_moves(cb, from);
+			int r = from.row + dr;
+			int c = from.col + dc;
 
-			for (int k = 0; k < moves.count; k++) {
-				ChessPos to = moves.to[k];
+			if (r < 0 || r >= 8 || c < 0 || c >= 8)
+				continue;
 
-				if (cb->board[to.row][to.col].kind == CHS_KING) {
-					return 1;
+			ChessPiece p = cb->board[r][c];
+
+			if (p.side == by_side && p.kind == CHS_KING)
+				return 1;
+		}
+	}
+
+	// Rook, bishop and queen attacks
+	static const int dirs[8][2] = {
+		{-1,  0}, { 1,  0},
+		{ 0, -1}, { 0,  1},
+		{-1, -1}, {-1,  1},
+		{ 1, -1}, { 1,  1}
+	};
+
+	for (int i = 0; i < 8; i++) {
+		int r = from.row + dirs[i][0];
+		int c = from.col + dirs[i][1];
+
+		while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+			ChessPiece p = cb->board[r][c];
+
+			if (p.kind != CHS_EMPTY) {
+				if (p.side == by_side) {
+					if (
+						p.kind == CHS_QUEEN ||
+						(i < 4 && p.kind == CHS_ROOK) ||
+						(i >= 4 && p.kind == CHS_BISHOP)
+					) {
+						return 1;
+					}
 				}
+
+				break;
 			}
+
+			r += dirs[i][0];
+			c += dirs[i][1];
 		}
 	}
 
@@ -728,7 +803,7 @@ int chess_calc_material(ChessBoard *cb, ChessSide side) {
 				}
 			} else if (cp.side == CHS_BLACK) {
 				black += chess_piece_value[cp.kind];
-				black += chess_piece_square_table[cp.kind][i][j];
+				black += chess_piece_square_table[cp.kind][7-i][j];
 				if (cp.side == side && cp.kind == CHS_KING) {
 					black += chess_piece_value[cp.kind];
 				}
