@@ -54,11 +54,20 @@ typedef struct {
 	unsigned count;
 } ChessPieces;
 
+typedef unsigned char
+	ChessCastlingState;
+enum {
+	CHS_CSTLST_NONE       = 0,
+	CHS_CSTLST_LEFT_ROOK  = 1 << 0,
+	CHS_CSTLST_RIGHT_ROOK = 1 << 1,
+	CHS_CSTLST_KING       = 1 << 2,
+};
+
 typedef struct {
 	ChessPiece board[8][8];
 	ChessSide side_to_move;
-	ChessPieces white_ate;
-	ChessPieces black_ate;
+	ChessCastlingState white_castling;
+	ChessCastlingState black_castling;
 } ChessBoard;
 
 typedef struct {
