@@ -6,11 +6,18 @@ typedef struct {
 	unsigned char col;
 } ChessPos;
 
-typedef enum {
-	CHS_MOVE_OK,
-	CHS_MOVE_INVALID,
-	CHS_MOVE_NOT_IN_BOUNDS,
-	CHS_MOVE_WRONG_SIDE,
+typedef struct {
+	enum {
+		CHS_MOVE_OK = 0,
+		CHS_MOVE_INVALID,
+		CHS_MOVE_NOT_IN_BOUNDS,
+		CHS_MOVE_WRONG_SIDE,
+	} code;
+	enum {
+		CHS_CSTL_NONE,
+		CHS_CSTL_LEFT,
+		CHS_CSTL_RIGHT,
+	} castling;
 } ChessMoveResult;
 
 typedef unsigned char
@@ -225,7 +232,39 @@ ChessMoveResult chess_valid_king_move(ChessBoard *cb, ChessPos from, ChessPos to
 	if (dc < 0) dc *= -1;
 
 	if (dr <= 1 && dc <= 1) {
-		return CHS_MOVE_OK;
+		return CHS_MRES(CHS_MOVE_OK);
+	}
+
+	unsigned char row = cb->side_to_move == CHS_WHITE ? 7 : 0;
+	ChessCastlingState cstl = cb->side_to_move == CHS_WHITE ? cb->white_castling : cb->black_castling;
+
+	if (cstl & CHS_CSTLST_KING && cstl & CHS_CSTLST_RIGHT_ROOK) {
+		if (to.row == row && to.col == 6) {
+			if (
+				cb->board[row][6].kind == CHS_EMPTY &&
+				cb->board[row][5].kind == CHS_EMPTY
+			) {
+				return (ChessMoveResult){
+					.code = CHS_MOVE_OK,
+					.castling = CHS_CSTL_RIGHT,
+				};
+			}
+		}
+	}
+
+	if (cstl & CHS_CSTLST_KING && cstl & CHS_CSTLST_LEFT_ROOK) {
+		if (to.row == row && to.col == 2) {
+			if (
+				cb->board[row][1].kind == CHS_EMPTY &&
+				cb->board[row][2].kind == CHS_EMPTY &&
+				cb->board[row][3].kind == CHS_EMPTY
+			) {
+				return (ChessMoveResult){
+					.code = CHS_MOVE_OK,
+					.castling = CHS_CSTL_LEFT,
+				};
+			}
+		}
 	}
 
 	return CHS_MOVE_INVALID;
