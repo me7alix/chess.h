@@ -566,7 +566,7 @@ int chess_piece_value[] = {
 	[CHS_PAWN]   = 100,
 };
 
-static const int chess_piece_square_table[CHS_PAWN + 1][8][8] = {
+static const int chess_piece_square_table[_CHS_PIECE_CNT][8][8] = {
 	[CHS_KING] = {
 		{-30,-40,-40,-50,-50,-40,-40,-30},
 		{-30,-40,-40,-50,-50,-40,-40,-30},
@@ -657,7 +657,65 @@ int chess_is_in_check(ChessBoard *cb) {
 	return 0;
 }
 
-static int chess_calc_score(ChessBoard *cb, ChessSide side) {
+int chess_is_in_check(ChessBoard *cb) {
+	ChessSide side = cb->side_to_move;
+
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+			ChessPiece cp = cb->board[i][j];
+			ChessPos from = {i, j};
+
+            if (cp.kind != CHS_KING || cp.side != side) {
+                continue;
+			}
+
+            return chess_is_square_attacked(cb, from, !side);
+        }
+    }
+
+    return 0;
+}
+
+int chess_is_checkmate(ChessBoard cb) {
+    ChessSide side = cb.side_to_move;
+
+    if (!chess_is_in_check(&cb))
+        return 0;
+
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+            ChessPiece cp = cb.board[i][j];
+
+            if (cp.kind == CHS_EMPTY || cp.side != side)
+                continue;
+
+            ChessPos from = {i, j};
+            ChessMoves moves = chess_get_moves(&cb, from);
+
+            for (int k = 0; k < moves.count; k++) {
+                ChessPos to = moves.to[k];
+
+				int diff = (int)to.col - (int)from.col;
+				if (diff < 0) diff *= -1;
+                if (cp.kind == CHS_KING && from.row == to.row && diff == 2) {
+                    continue;
+                }
+
+                ChessBoard next = cb;
+
+                chess_apply_move(&next, from, to);
+
+                if (!chess_is_in_check(&next)) {
+                    return 0;
+                }
+            }
+        }
+    }
+
+    return 1;
+}
+
+int chess_calc_material(ChessBoard *cb, ChessSide side) {
 	int white = 0, black = 0;
 	for (int i = 0; i < 8; i++) {
 		for (int j = 0; j < 8; j++) {
