@@ -5,8 +5,8 @@
 #include "chess.h"
 
 void render_board(ChessPos *from, ChessBoard *cb) {
-	ChessMoves moves;
-	if (from) moves = chess_get_moves(cb, *from);
+	ChessMoveList ml;
+	if (from) ml = chess_get_moves(cb, *from);
 
 	for (int i = 0; i < 8; i++) {
 		printf("\033[90m%d\033[0m", 8 - i);
@@ -25,8 +25,8 @@ void render_board(ChessPos *from, ChessBoard *cb) {
 			}
 
 			if (from) {
-				for (int k = 0; k < moves.count; k++) {
-					if (moves.to[k].row == i && moves.to[k].col == j) {
+				for (int k = 0; k < ml.count; k++) {
+					if (ml.dest[k].row == i && ml.dest[k].col == j) {
 						printf("\033[43m");
 						break;
 					}
@@ -95,14 +95,13 @@ int main() {
 		ChessBoard scb = cb;
 		ChessMoveResult res = chess_move(&cb, from, to);
 
-		switch (res.code) {
-			case CHS_MOVE_OK:            msg = "your turn";        break;
-			case CHS_MOVE_NOT_IN_BOUNDS: msg = "invalid position"; break;
-			case CHS_MOVE_WRONG_SIDE:    msg = "not your piece";   break;
-			case CHS_MOVE_INVALID:       msg = "invalid move";     break;
+		if (res.success) {
+			msg = "your turn";
+		} else {
+			msg = "invalid move";
 		}
 
-		if (res.code == CHS_MOVE_OK) {
+		if (res.success) {
 			if (chess_is_in_check(&cb)) {
 				msg = "your king is in check";
 				cb = scb;
@@ -120,7 +119,7 @@ int main() {
 			render_all(&cb, NULL, "bot is thinking...");
 
 			ChessMinimaxResult mm_res = chess_minimax(cb);
-			if (chess_move(&cb, mm_res.from, mm_res.to).code != CHS_MOVE_OK) {
+			if (!chess_move(&cb, mm_res.from, mm_res.to).success) {
 				render_all(&cb, NULL, "bot cannot move");
 				printf("\n");
 				return 0;
